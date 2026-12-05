@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getApiUrl, resolveApiUrl } from "../client";
+
+describe("getApiUrl and resolveApiUrl", () => {
+  const originalNextPublicApiUrl = process.env.NEXT_PUBLIC_API_URL;
+  const originalBackendUrl = process.env.BACKEND_URL;
+
+  beforeEach(() => {
+    delete process.env.NEXT_PUBLIC_API_URL;
+    delete process.env.BACKEND_URL;
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "localhost",
+      origin: "http://localhost:3000",
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    if (originalNextPublicApiUrl === undefined) {
+      delete process.env.NEXT_PUBLIC_API_URL;
+    } else {
+      process.env.NEXT_PUBLIC_API_URL = originalNextPublicApiUrl;
+    }
+    if (originalBackendUrl === undefined) {
+      delete process.env.BACKEND_URL;
+    } else {
+      process.env.BACKEND_URL = originalBackendUrl;
+    }
+  });
+
+  it("uses NEXT_PUBLIC_API_URL when configured", () => {
+    process.env.NEXT_PUBLIC_API_URL = "https://api.example.com/";
+    expect(getApiUrl()).toBe("https://api.example.com");
+    expect(resolveApiUrl("/auth/login")).toBe("https://api.example.com/auth/login");
+  });
+
+  it("falls back to /api on non-localhost browser origins so Vercel uses same-origin rewrites", () => {
+    process.env.NEXT_PUBLIC_API_URL = "   ";
+    process.env.BACKEND_URL = "https://internal-backend.vercel.internal";
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "english-ai-tutor.vercel.app",
+      origin: "https://english-ai-tutor.vercel.app",
+    });
+
+    expect(getApiUrl()).toBe("/api");
+    expect(resolveApiUrl("study-chat/123/history")).toBe(
+      "/api/study-chat/123/history",
+    );
+  });
+
+  it("falls back to http://127.0.0.1:8000 on localhost and 127.0.0.1", () => {
+    expect(getApiUrl()).toBe("http://127.0.0.1:8000");
+
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "127.0.0.1",
+      origin: "http://127.0.0.1:3000",
+    });
+
+    expect(getApiUrl()).toBe("http://127.0.0.1:8000");
+    expect(resolveApiUrl("/flashcard-sets")).toBe(
+      "http://127.0.0.1:8000/flashcard-sets",
+    );
+  });
+
+  it("uses BACKEND_URL on the server when window is undefined", () => {
+    process.env.BACKEND_URL = "https://backend.service.internal/";
+    vi.stubGlobal("window", undefined);
+
+    expect(getApiUrl()).toBe("https://backend.service.internal");
+    expect(resolveApiUrl("/health")).toBe(
+      "https://backend.service.internal/health",
+    );
+  });
+});

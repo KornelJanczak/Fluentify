@@ -1,19 +1,33 @@
 /**
+ * Return true when running in a browser outside localhost/127.0.0.1 (e.g. Vercel).
+ */
+export function isDeployedBrowser(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "127.0.0.1"
+  );
+}
+
+/**
  * Resolve the backend API base URL.
  *
  * Priority:
  *  1. NEXT_PUBLIC_API_URL  – explicit override (works both client & server).
- *     Set this to "/api" in Vercel project settings so the browser uses the
- *     public rewrite, and leave it unset locally so the fallback kicks in.
  *  2. BACKEND_URL          – Vercel service binding (server-side only).
- *  3. http://127.0.0.1:8000 – local development fallback.
+ *  3. /api                 – browser fallback on non-localhost origins (Vercel rewrite).
+ *  4. http://127.0.0.1:8000 – local development fallback.
  */
 export function getApiUrl(): string {
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "");
+  const explicitUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (explicitUrl) {
+    return explicitUrl.replace(/\/+$/, "");
   }
   if (typeof window === "undefined" && process.env.BACKEND_URL) {
     return process.env.BACKEND_URL.replace(/\/+$/, "");
+  }
+  if (isDeployedBrowser()) {
+    return "/api";
   }
   return "http://127.0.0.1:8000";
 }
