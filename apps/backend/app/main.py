@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import settings
 from app.logging_config import configure_logging
@@ -30,6 +31,29 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Shutting down application")
 
 
+class StripPrefixMiddleware:
+    """Strip an optional mount prefix (e.g. /api behind Vercel rewrites) before routing."""
+
+    def __init__(self, app: ASGIApp, prefix: str) -> None:
+        self.app = app
+        self.prefix = prefix.rstrip("/")
+        self._prefix_bytes = self.prefix.encode("ascii")
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            path = scope.get("path", "")
+            if path == self.prefix or path.startswith(f"{self.prefix}/"):
+                stripped_path = path[len(self.prefix) :] or "/"
+                scope = {**scope, "path": stripped_path}
+                raw_path = scope.get("raw_path")
+                if isinstance(raw_path, bytes) and (
+                    raw_path == self._prefix_bytes
+                    or raw_path.startswith(self._prefix_bytes + b"/")
+                ):
+                    scope["raw_path"] = raw_path[len(self._prefix_bytes) :] or b"/"
+        await self.app(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="english-ai-tutor-api",
@@ -47,6 +71,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(StripPrefixMiddleware, prefix="/api")
     app.include_router(flashcards_router)
     app.include_router(flashcard_sets_router)
     app.include_router(study_chat_router)

@@ -28,5 +28,32 @@ os.environ.setdefault(
 )
 
 from langgraph_api.server import app
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-__all__ = ["app"]
+
+class StripPrefixMiddleware:
+    """Strip an optional /chat-graph prefix behind Vercel rewrites."""
+
+    def __init__(self, app: ASGIApp, prefix: str) -> None:
+        self.app = app
+        self.prefix = prefix.rstrip("/")
+        self._prefix_bytes = self.prefix.encode("ascii")
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            path = scope.get("path", "")
+            if path == self.prefix or path.startswith(f"{self.prefix}/"):
+                stripped_path = path[len(self.prefix) :] or "/"
+                scope = {**scope, "path": stripped_path}
+                raw_path = scope.get("raw_path")
+                if isinstance(raw_path, bytes) and (
+                    raw_path == self._prefix_bytes
+                    or raw_path.startswith(self._prefix_bytes + b"/")
+                ):
+                    scope["raw_path"] = raw_path[len(self._prefix_bytes) :] or b"/"
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(StripPrefixMiddleware, prefix="/chat-graph")
+
+__all__ = ["app", "StripPrefixMiddleware"]
