@@ -1,5 +1,5 @@
 from langgraph_sdk.runtime import ServerRuntime
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
@@ -14,7 +14,7 @@ from chat_graph.state import StudyChatState
 
 def build_study_chat_graph(
     dependencies: StudyChatWorkflowContext,
-    checkpointer: AsyncPostgresSaver | None = None,
+    checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
     builder = StateGraph[StudyChatState, StudyChatRunContext](
         StudyChatState,

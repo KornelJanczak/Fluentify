@@ -16,6 +16,11 @@ import sys
 import jwt
 from starlette.testclient import TestClient
 
+# Simulate Vercel serverless environment where libpq / psycopg binary are absent
+sys.modules["psycopg"] = None  # type: ignore[assignment]
+sys.modules["psycopg_binary"] = None  # type: ignore[assignment]
+sys.modules["psycopg_c"] = None  # type: ignore[assignment]
+
 sys.path.insert(0, {str(CHAT_GRAPH_ROOT)!r})
 from chat_graph.config import settings
 import main
@@ -27,21 +32,20 @@ token = jwt.encode(
 )
 headers = {{"Authorization": f"Bearer {{token}}"}}
 
-client = TestClient(main.app, raise_server_exceptions=True)
+with TestClient(main.app, raise_server_exceptions=True) as client:
+    ok_res = client.get("/chat-graph/ok")
+    assert ok_res.status_code == 200, ok_res.text
 
-ok_res = client.get("/chat-graph/ok")
-assert ok_res.status_code == 200, ok_res.text
+    assistants_res = client.post("/chat-graph/assistants/search", json={{}}, headers=headers)
+    assert assistants_res.status_code == 200, assistants_res.text
+    graph_ids = [item.get("graph_id") for item in assistants_res.json()]
+    assert "study_chat" in graph_ids
 
-assistants_res = client.post("/chat-graph/assistants/search", json={{}}, headers=headers)
-assert assistants_res.status_code == 200, assistants_res.text
-graph_ids = [item.get("graph_id") for item in assistants_res.json()]
-assert "study_chat" in graph_ids
-
-state_res = client.get(
-    "/chat-graph/threads/905ab0ae-1205-5658-a13e-6fbd82337164/state",
-    headers=headers,
-)
-assert state_res.status_code == 404, state_res.text
+    state_res = client.get(
+        "/chat-graph/threads/905ab0ae-1205-5658-a13e-6fbd82337164/state",
+        headers=headers,
+    )
+    assert state_res.status_code == 404, state_res.text
 """
             env = {
                 k: v
