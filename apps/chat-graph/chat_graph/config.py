@@ -16,7 +16,7 @@ class Settings(BaseSettings):
             "backend_url",
         ),
     )
-    database_url: str
+    database_url: str = ""
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     openai_api_key: str
