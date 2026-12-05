@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
@@ -44,7 +45,7 @@ class StudyChatHistoryService:
         flashcard_set_id: str,
         user_id: str,
         thread_id: str,
-        messages: Sequence[BaseMessage],
+        messages: Sequence[BaseMessage | dict[str, Any]],
     ) -> list[StudyChatHistoryMessageSchema]:
         flashcard_set = await self.flashcard_set_service.get_flashcard_set(
             flashcard_set_id,

@@ -1,6 +1,4 @@
 from fastapi import Depends
-from langgraph_sdk import get_client
-from langgraph_sdk.client import LangGraphClient
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +22,6 @@ from app.modules.study_chat.study_chat_transcription_service import (
     StudyChatTranscriptionService,
 )
 from app.modules.study_chat.study_chat_tts_service import StudyChatTTSService
-from app.modules.users.users_dependencies import oauth2_scheme
 
 
 def get_openai_client() -> AsyncOpenAI:
@@ -35,15 +32,6 @@ def get_study_chat_transcription_service(
     openai_client: AsyncOpenAI = Depends(get_openai_client),
 ) -> StudyChatTranscriptionService:
     return StudyChatTranscriptionService(openai_client)
-
-
-def get_langgraph_client(
-    token: str = Depends(oauth2_scheme),
-) -> LangGraphClient:
-    return get_client(
-        url=settings.langgraph_api_url,
-        headers={"Authorization": f"Bearer {token}"},
-    )
 
 
 def get_study_chat_error_analysis_repository(

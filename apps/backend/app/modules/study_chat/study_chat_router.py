@@ -1,7 +1,6 @@
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from langgraph_sdk.client import LangGraphClient
 from pydantic import BaseModel
 
 from app.modules.flashcard_sets.flashcard_sets_dependencies import (
@@ -13,11 +12,11 @@ from app.modules.flashcard_sets.flashcard_set_service import (
 from app.modules.study_chat.chat_schema import (
     AudioUploadResponseSchema,
     StudyChatHistoryMessageSchema,
+    StudyChatHistoryRequestSchema,
     StudyChatTranscriptionResponseSchema,
 )
 from app.modules.study_chat.study_chat_audio_service import StudyChatAudioService
 from app.modules.study_chat.study_chat_dependencies import (
-    get_langgraph_client,
     get_study_chat_audio_service,
     get_study_chat_history_service,
     get_study_chat_transcription_service,
@@ -132,14 +131,14 @@ async def study_chat_transcribe(
         ) from exc
 
 
-@router.get(
+@router.post(
     "/{flashcard_set_id}/history",
     response_model=list[StudyChatHistoryMessageSchema],
 )
 async def study_chat_history(
     flashcard_set_id: str,
+    payload: StudyChatHistoryRequestSchema,
     current_user: User = Depends(get_current_user),
-    langgraph_client: LangGraphClient = Depends(get_langgraph_client),
     history_service: StudyChatHistoryService = Depends(
         get_study_chat_history_service
     ),
@@ -154,25 +153,19 @@ async def study_chat_history(
         user_id=str(current_user.id),
         flashcard_set_id=flashcard_set_id,
     )
-    messages: list[object] = []
 
     try:
-        state = await langgraph_client.threads.get_state(thread_id)
-        if state and isinstance(state.get("values"), dict):
-            messages = state["values"].get("messages", [])
-    except Exception as exc:
-        logger.warning(
-            "Could not fetch LangGraph state for thread_id=%s: %s",
-            thread_id,
-            exc,
+        return await history_service.get_history(
+            flashcard_set_id=flashcard_set_id,
+            user_id=str(current_user.id),
+            thread_id=thread_id,
+            messages=payload.messages,
         )
-
-    return await history_service.get_history(
-        flashcard_set_id=flashcard_set_id,
-        user_id=current_user.id,
-        thread_id=thread_id,
-        messages=messages,
-    )
+    except LookupError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
 
 
 @router.post(

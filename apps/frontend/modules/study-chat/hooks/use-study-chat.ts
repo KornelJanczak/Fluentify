@@ -11,7 +11,11 @@ import { useStream } from "@langchain/react";
 import { Client } from "@langchain/langgraph-sdk/client";
 
 import { getAccessToken, getCurrentUserId } from "@/modules/auth/api";
-import { getStudyChatHistory, type Inspector } from "../api";
+import {
+  getStudyChatHistory,
+  type Inspector,
+  type LangGraphThreadMessage,
+} from "../api";
 import { getStudyChatThreadId } from "../utils/thread";
 
 export type StudyChatInspector = {
@@ -120,13 +124,18 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
     return getStudyChatThreadId(currentUserId, flashcardSetId);
   }, [accessToken, currentUserId, flashcardSetId]);
 
-  const langGraphApiUrl =
+  const rawLangGraphApiUrl =
     process.env.NEXT_PUBLIC_LANGGRAPH_API_URL ??
     (typeof window !== "undefined" &&
     window.location.hostname !== "localhost" &&
     window.location.hostname !== "127.0.0.1"
       ? "/chat-graph"
       : "http://127.0.0.1:8123");
+
+  const langGraphApiUrl =
+    rawLangGraphApiUrl.startsWith("/") && typeof window !== "undefined"
+      ? `${window.location.origin}${rawLangGraphApiUrl}`
+      : rawLangGraphApiUrl;
 
   const client = useMemo(
     () =>
@@ -181,7 +190,26 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
       return;
     }
 
-    getStudyChatHistory(flashcardSetId, accessToken)
+    const loadHistory = async () => {
+      let threadMessages: LangGraphThreadMessage[] = [];
+      if (calculatedThreadId) {
+        try {
+          const state = await client.threads.getState<StudyChatState>(
+            calculatedThreadId,
+          );
+          if (Array.isArray(state?.values?.messages)) {
+            threadMessages = state.values.messages;
+          }
+        } catch {
+          // Thread may not exist yet for a new flashcard set.
+          threadMessages = [];
+        }
+      }
+
+      return getStudyChatHistory(flashcardSetId, accessToken, threadMessages);
+    };
+
+    loadHistory()
       .then((history) => {
         if (cancelled) return;
 
@@ -212,7 +240,7 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
       cancelled = true;
       void stopStreamRef.current();
     };
-  }, [flashcardSetId, accessToken]);
+  }, [flashcardSetId, accessToken, client, calculatedThreadId]);
 
   useEffect(() => {
     const assistantId = activeAssistantIdRef.current;

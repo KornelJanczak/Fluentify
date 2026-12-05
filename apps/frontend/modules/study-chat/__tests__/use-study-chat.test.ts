@@ -3,21 +3,38 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { streamState, getHistoryMock, getAccessTokenMock } = vi.hoisted(() => ({
-  streamState: {
-    messages: [] as Array<{ id?: string; type: string; content: string }>,
-    values: {} as Record<string, unknown>,
-    isLoading: false,
-    error: undefined as unknown,
-    submit: vi.fn(),
-    stop: vi.fn(),
-  },
-  getHistoryMock: vi.fn(),
-  getAccessTokenMock: vi.fn(),
-}));
+const { streamState, getHistoryMock, getAccessTokenMock, getStateMock, ClientMock } =
+  vi.hoisted(() => {
+    const getStateMock = vi.fn();
+    const ClientMock = vi.fn(function Client() {
+      return {
+        threads: {
+          getState: getStateMock,
+        },
+      };
+    });
+    return {
+      streamState: {
+        messages: [] as Array<{ id?: string; type: string; content: string }>,
+        values: {} as Record<string, unknown>,
+        isLoading: false,
+        error: undefined as unknown,
+        submit: vi.fn(),
+        stop: vi.fn(),
+      },
+      getHistoryMock: vi.fn(),
+      getAccessTokenMock: vi.fn(),
+      getStateMock,
+      ClientMock,
+    };
+  });
 
 vi.mock("@langchain/react", () => ({
   useStream: vi.fn(() => streamState),
+}));
+
+vi.mock("@langchain/langgraph-sdk/client", () => ({
+  Client: ClientMock,
 }));
 
 vi.mock("@/modules/auth/api", () => ({
@@ -52,8 +69,14 @@ const fixedToken = accessToken("user-123");
 
 describe("useStudyChat", () => {
   beforeEach(() => {
+    ClientMock.mockClear();
+    getStateMock.mockReset().mockResolvedValue({
+      values: {
+        messages: [{ role: "user", content: "Hello" }],
+      },
+    });
     getAccessTokenMock.mockReturnValue(fixedToken);
-    getHistoryMock.mockResolvedValue([
+    getHistoryMock.mockReset().mockResolvedValue([
       {
         role: "user",
         content: "Hello",
@@ -66,6 +89,26 @@ describe("useStudyChat", () => {
     streamState.values = {};
     streamState.isLoading = false;
     streamState.error = undefined;
+  });
+
+  it("loads LangGraph thread state, enriches via FastAPI history, and handles missing threads", async () => {
+    const expectedThreadId = getStudyChatThreadId("user-123", "set-123");
+    const { result } = renderHook(() => useStudyChat("set-123"));
+
+    await waitFor(() => expect(result.current.isHistoryLoading).toBe(false));
+
+    expect(getStateMock).toHaveBeenCalledWith(expectedThreadId);
+    expect(getHistoryMock).toHaveBeenCalledWith("set-123", fixedToken, [
+      { role: "user", content: "Hello" },
+    ]);
+
+    getStateMock.mockRejectedValueOnce(new Error("Thread not found"));
+    getHistoryMock.mockResolvedValueOnce([]);
+    const { result: missingResult } = renderHook(() => useStudyChat("set-missing"));
+
+    await waitFor(() => expect(missingResult.current.isHistoryLoading).toBe(false));
+
+    expect(getHistoryMock).toHaveBeenCalledWith("set-missing", fixedToken, []);
   });
 
   it("loads FastAPI history and submits a complete graph input with flashcardSetId as thread_id", async () => {

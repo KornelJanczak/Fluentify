@@ -16,14 +16,6 @@
             }
           ]
         }
-      ],
-      "bindings": [
-        {
-          "type": "service",
-          "service": "chat-graph",
-          "format": "url",
-          "env": "LANGGRAPH_API_URL"
-        }
       ]
     },
     "chat-graph": {

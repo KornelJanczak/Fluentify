@@ -23,16 +23,26 @@ export type StudyChatHistoryMessage = {
   inline_inspector: Inspector | null;
 };
 
+export type LangGraphThreadMessage = {
+  role?: string;
+  type?: string;
+  content: unknown;
+};
+
 export async function getStudyChatHistory(
   flashcardSetId: string,
   accessToken: string,
+  messages: LangGraphThreadMessage[] = [],
 ): Promise<StudyChatHistoryMessage[]> {
   const response = await fetch(
     resolveApiUrl(`/study-chat/${encodeURIComponent(flashcardSetId)}/history`),
     {
+      method: "POST",
       headers: {
+        "Content-Type": "application/json",
         Authorization: `Bearer ${accessToken}`,
       },
+      body: JSON.stringify({ messages }),
     },
   );
 
