@@ -23,10 +23,13 @@ from app.modules.study_chat.study_chat_internal_service import (
 from app.modules.users.user_model import User
 from app.modules.users.users_dependencies import get_current_user
 from app.database import get_db
+from app.service_config import STUDY_CHAT_INTERNAL_PREFIX
 from sqlalchemy.ext.asyncio import AsyncSession
 
-router = APIRouter(prefix="/internal/v1/study-chat",
-                   tags=["study-chat-internal"])
+router = APIRouter(
+    prefix=STUDY_CHAT_INTERNAL_PREFIX,
+    tags=["study-chat-internal"],
+)
 
 
 def get_internal_service(

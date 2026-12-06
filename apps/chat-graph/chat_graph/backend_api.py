@@ -1,10 +1,20 @@
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+import logging
 from weakref import WeakKeyDictionary
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
+
+from chat_graph.service_config import (
+    STUDY_CHAT_CONTEXT_PATH,
+    STUDY_CHAT_INSPECTION_PATH,
+    format_target_origin,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class LanguageErrorType(StrEnum):
@@ -92,12 +102,16 @@ def _get_shared_http_client(timeout: float) -> httpx.AsyncClient:
 class BackendApiClient:
     def __init__(
         self,
-        base_url: str,
+        base_url: str | Sequence[str],
         *,
         timeout: float = 10.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
+        raw_urls = [base_url] if isinstance(base_url, str) else list(base_url)
+        normalized = tuple(url.rstrip("/") for url in raw_urls if url and url.strip())
+        if not normalized:
+            raise ValueError("At least one backend base URL is required")
+        self._base_urls = normalized
         self._timeout = timeout
         self._http_client = http_client
 
@@ -106,21 +120,45 @@ class BackendApiClient:
             return self._http_client
         return _get_shared_http_client(self._timeout)
 
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        access_token: str,
+        json: dict | None = None,
+    ) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {access_token}"}
+        client = self._client()
+        total = len(self._base_urls)
+        for index, base_url in enumerate(self._base_urls):
+            request_url = f"{base_url}{path}"
+            try:
+                return await client.request(
+                    method,
+                    request_url,
+                    headers=headers,
+                    json=json,
+                    timeout=self._timeout,
+                )
+            except httpx.ConnectError:
+                logger.warning(
+                    "Backend connection failed for %s (%d/%d)",
+                    format_target_origin(request_url),
+                    index + 1,
+                    total,
+                )
+                if index + 1 == total:
+                    raise
+        raise AssertionError("Unreachable")
+
     async def get_study_chat_context(
         self,
         flashcard_set_id: str,
         access_token: str,
     ) -> StudyChatContextResponse:
-        headers = {"Authorization": f"Bearer {access_token}"}
-        request_url = (
-            f"{self._base_url}/internal/v1/study-chat/"
-            f"{flashcard_set_id}/context"
-        )
-        response = await self._client().get(
-            request_url,
-            headers=headers,
-            timeout=self._timeout,
-        )
+        path = STUDY_CHAT_CONTEXT_PATH.format(flashcard_set_id=flashcard_set_id)
+        response = await self._request("GET", path, access_token=access_token)
         return self._parse_response(response)
 
     async def persist_study_chat_inspection(
@@ -129,17 +167,12 @@ class BackendApiClient:
         request: StudyChatInspectionRequest,
         access_token: str,
     ) -> InlineInspectorSchema:
-        headers = {"Authorization": f"Bearer {access_token}"}
-        request_url = (
-            f"{self._base_url}/internal/v1/study-chat/"
-            f"{flashcard_set_id}/inspection"
-        )
-        payload = request.model_dump(mode="json")
-        response = await self._client().post(
-            request_url,
-            headers=headers,
-            json=payload,
-            timeout=self._timeout,
+        path = STUDY_CHAT_INSPECTION_PATH.format(flashcard_set_id=flashcard_set_id)
+        response = await self._request(
+            "POST",
+            path,
+            access_token=access_token,
+            json=request.model_dump(mode="json"),
         )
         return self._parse_inspection_response(response)
 

@@ -10,7 +10,7 @@ import {
 import { useStream } from "@langchain/react";
 import { Client } from "@langchain/langgraph-sdk/client";
 
-import { isDeployedBrowser } from "@/infrastructure/http/client";
+import { getServiceUrl } from "@/infrastructure/http/client";
 import { getAccessToken, getCurrentUserId } from "@/modules/auth/api";
 import {
   getStudyChatHistory,
@@ -125,14 +125,7 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
     return getStudyChatThreadId(currentUserId, flashcardSetId);
   }, [accessToken, currentUserId, flashcardSetId]);
 
-  const rawLangGraphApiUrl =
-    process.env.NEXT_PUBLIC_LANGGRAPH_API_URL?.trim() ||
-    (isDeployedBrowser() ? "/chat-graph" : "http://127.0.0.1:8123");
-
-  const langGraphApiUrl =
-    rawLangGraphApiUrl.startsWith("/") && typeof window !== "undefined"
-      ? `${window.location.origin}${rawLangGraphApiUrl}`
-      : rawLangGraphApiUrl;
+  const langGraphApiUrl = getServiceUrl("chatGraph", { absolute: true });
 
   const client = useMemo(
     () =>
@@ -191,9 +184,8 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
       let threadMessages: LangGraphThreadMessage[] = [];
       if (calculatedThreadId) {
         try {
-          const state = await client.threads.getState<StudyChatState>(
-            calculatedThreadId,
-          );
+          const state =
+            await client.threads.getState<StudyChatState>(calculatedThreadId);
           if (Array.isArray(state?.values?.messages)) {
             threadMessages = state.values.messages;
           }

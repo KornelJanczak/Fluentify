@@ -83,7 +83,8 @@ async def test_backend_api_reuses_loop_scoped_http_client(
     from chat_graph.backend_api import InlineInspectorSchema, StudyChatInspectionRequest
 
     backend_api_module._SHARED_CLIENTS.clear()
-    monkeypatch.setattr(backend_api_module.httpx, "AsyncClient", fake_async_client)
+    monkeypatch.setattr(backend_api_module.httpx,
+                        "AsyncClient", fake_async_client)
 
     api = BackendApiClient("http://backend")
     req = StudyChatInspectionRequest(
@@ -100,3 +101,38 @@ async def test_backend_api_reuses_loop_scoped_http_client(
     assert second.corrected_message == "I have a car."
     assert len(created_clients) == 1
     await created_clients[0].aclose()
+
+
+@pytest.mark.asyncio
+async def test_backend_api_falls_back_on_connect_error() -> None:
+    attempted_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempted_urls.append(str(request.url))
+        if request.url.host == "broken.internal":
+            raise httpx.ConnectError("All connection attempts failed", request=request)
+        return httpx.Response(
+            200,
+            json={
+                "flashcard_set": {
+                    "id": "set-123",
+                    "name": "Travel",
+                    "flashcard_count": 0,
+                    "flashcards": [],
+                },
+                "analysis_summary": "Summary",
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        api = BackendApiClient(
+            ["https://broken.internal", "https://fluentify.vercel.app/api"],
+            http_client=client,
+        )
+        result = await api.get_study_chat_context("set-123", "token-123")
+
+    assert result.analysis_summary == "Summary"
+    assert attempted_urls == [
+        "https://broken.internal/internal/v1/study-chat/set-123/context",
+        "https://fluentify.vercel.app/api/internal/v1/study-chat/set-123/context",
+    ]

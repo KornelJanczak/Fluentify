@@ -68,11 +68,18 @@ _LG_IMPORT_START = time.perf_counter()
 from langgraph_api.server import app
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from chat_graph.service_config import (
+    CHAT_GRAPH_PREFIX,
+    format_target_origin,
+    resolve_backend_api_urls,
+)
+
 logger.info(
-    "Imported langgraph_api.server in %.3fs (total %.3fs, serverless=%s)",
+    "Imported langgraph_api.server in %.3fs (total %.3fs, serverless=%s, backend_targets=%s)",
     time.perf_counter() - _LG_IMPORT_START,
     time.perf_counter() - _IMPORT_START,
     _IS_SERVERLESS,
+    [format_target_origin(url) for url in resolve_backend_api_urls()],
 )
 
 
@@ -112,6 +119,6 @@ async def _timed_lifespan(target_app):
 
 
 app.router.lifespan_context = _timed_lifespan
-app.add_middleware(StripPrefixMiddleware, prefix="/chat-graph")
+app.add_middleware(StripPrefixMiddleware, prefix=CHAT_GRAPH_PREFIX)
 
 __all__ = ["app", "StripPrefixMiddleware"]

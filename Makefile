@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help install frontend-install backend-install graph-install \
+.PHONY: help install sync-config frontend-install backend-install graph-install \
         frontend-add frontend-add-dev backend-add backend-add-dev graph-add graph-add-dev \
         add-fe add-fe-dev add-be add-be-dev add-graph add-graph-dev \
         migrate revision frontend backend graph dev test frontend-test backend-test graph-test
@@ -82,16 +82,20 @@ revision:
 	cd apps/backend && uv run python -m alembic revision --autogenerate -m "$(message)"
 
 # Services
+sync-config:
+	cp services.config.json apps/backend/services.config.json
+	cp services.config.json apps/chat-graph/services.config.json
+
 frontend:
 	cd apps/frontend && bun run dev
 
-backend:
+backend: sync-config
 	cd apps/backend && uv run python -m fastapi dev app/main.py
 
-graph:
+graph: sync-config
 	cd apps/chat-graph && BROWSER=google-chrome uv run langgraph dev --port 8123 --tunnel
 
-dev:
+dev: sync-config
 	$(MAKE) -j3 frontend backend graph
 
 # Tests
@@ -100,8 +104,8 @@ test: frontend-test backend-test graph-test
 frontend-test:
 	cd apps/frontend && bun run test
 
-backend-test:
+backend-test: sync-config
 	cd apps/backend && PYTHONPATH=. uv run pytest
 
-graph-test:
+graph-test: sync-config
 	cd apps/chat-graph && uv run pytest

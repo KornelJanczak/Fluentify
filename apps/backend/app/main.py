@@ -8,6 +8,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import settings
 from app.logging_config import configure_logging
+from app.service_config import BACKEND_PREFIX, LOCAL_FRONTEND_ORIGINS
 from app.modules.flashcard_sets.flashcard_sets_router import (
     router as flashcard_sets_router,
 )
@@ -62,16 +63,13 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-        ],
+        allow_origins=LOCAL_FRONTEND_ORIGINS,
         allow_origin_regex=r"^https://.*\.vercel\.app$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.add_middleware(StripPrefixMiddleware, prefix="/api")
+    app.add_middleware(StripPrefixMiddleware, prefix=BACKEND_PREFIX)
     app.include_router(flashcards_router)
     app.include_router(flashcard_sets_router)
     app.include_router(study_chat_router)

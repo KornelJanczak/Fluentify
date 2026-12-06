@@ -4,13 +4,15 @@ from pathlib import Path
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from chat_graph.service_config import LOCAL_BACKEND_URL
+
 ROOT_DIR = Path(__file__).resolve().parents[3]
 _ENV_FILES = None if os.environ.get("VERCEL") else (ROOT_DIR / ".env", ".env")
 
 
 class Settings(BaseSettings):
     backend_api_url: str = Field(
-        default="http://localhost:8000",
+        default=LOCAL_BACKEND_URL,
         validation_alias=AliasChoices(
             "BACKEND_API_URL",
             "BACKEND_URL",

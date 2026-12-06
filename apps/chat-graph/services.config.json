@@ -1,0 +1,19 @@
+{
+  "local": {
+    "frontendOrigins": [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000"
+    ],
+    "backendUrl": "http://127.0.0.1:8000",
+    "chatGraphUrl": "http://127.0.0.1:8123"
+  },
+  "prod": {
+    "backendPrefix": "/api",
+    "chatGraphPrefix": "/chat-graph"
+  },
+  "paths": {
+    "studyChatInternalPrefix": "/internal/v1/study-chat",
+    "studyChatContext": "/internal/v1/study-chat/{flashcard_set_id}/context",
+    "studyChatInspection": "/internal/v1/study-chat/{flashcard_set_id}/inspection"
+  }
+}

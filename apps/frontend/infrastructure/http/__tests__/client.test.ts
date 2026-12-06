@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getApiUrl, resolveApiUrl } from "../client";
+import { getApiUrl, getServiceUrl, resolveApiUrl } from "../client";
 
-describe("getApiUrl and resolveApiUrl", () => {
+describe("getApiUrl, getServiceUrl, and resolveApiUrl", () => {
   const originalNextPublicApiUrl = process.env.NEXT_PUBLIC_API_URL;
+  const originalNextPublicLangGraphUrl =
+    process.env.NEXT_PUBLIC_LANGGRAPH_API_URL;
   const originalBackendUrl = process.env.BACKEND_URL;
+  const originalVercel = process.env.VERCEL;
 
   beforeEach(() => {
     delete process.env.NEXT_PUBLIC_API_URL;
+    delete process.env.NEXT_PUBLIC_LANGGRAPH_API_URL;
     delete process.env.BACKEND_URL;
+    delete process.env.VERCEL;
     vi.stubGlobal("location", {
       ...window.location,
       hostname: "localhost",
@@ -24,10 +29,21 @@ describe("getApiUrl and resolveApiUrl", () => {
     } else {
       process.env.NEXT_PUBLIC_API_URL = originalNextPublicApiUrl;
     }
+    if (originalNextPublicLangGraphUrl === undefined) {
+      delete process.env.NEXT_PUBLIC_LANGGRAPH_API_URL;
+    } else {
+      process.env.NEXT_PUBLIC_LANGGRAPH_API_URL =
+        originalNextPublicLangGraphUrl;
+    }
     if (originalBackendUrl === undefined) {
       delete process.env.BACKEND_URL;
     } else {
       process.env.BACKEND_URL = originalBackendUrl;
+    }
+    if (originalVercel === undefined) {
+      delete process.env.VERCEL;
+    } else {
+      process.env.VERCEL = originalVercel;
     }
   });
 
@@ -74,6 +90,29 @@ describe("getApiUrl and resolveApiUrl", () => {
     expect(getApiUrl()).toBe("https://backend.service.internal");
     expect(resolveApiUrl("/health")).toBe(
       "https://backend.service.internal/health",
+    );
+  });
+
+  it("resolves chatGraph URL from central config locally and on deployed browsers", () => {
+    expect(getServiceUrl("chatGraph", { absolute: true })).toBe(
+      "http://127.0.0.1:8123",
+    );
+
+    process.env.NEXT_PUBLIC_LANGGRAPH_API_URL = "http://127.0.0.1:8123";
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "fluentify-gules.vercel.app",
+      origin: "https://fluentify-gules.vercel.app",
+    });
+
+    expect(getServiceUrl("chatGraph")).toBe("/chat-graph");
+    expect(getServiceUrl("chatGraph", { absolute: true })).toBe(
+      "https://fluentify-gules.vercel.app/chat-graph",
+    );
+
+    process.env.NEXT_PUBLIC_LANGGRAPH_API_URL = "https://graph.example.com/";
+    expect(getServiceUrl("chatGraph", { absolute: true })).toBe(
+      "https://graph.example.com",
     );
   });
 });
