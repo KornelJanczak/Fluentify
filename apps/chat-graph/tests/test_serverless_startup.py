@@ -12,6 +12,7 @@ def test_chat_graph_starts_in_read_only_cwd_without_lifespan_or_database_url() -
         os.chmod(ro_dir, 0o555)
         try:
             script = f"""
+import os
 import sys
 import jwt
 from starlette.testclient import TestClient
@@ -46,6 +47,10 @@ with TestClient(main.app, raise_server_exceptions=True) as client:
         headers=headers,
     )
     assert state_res.status_code == 404, state_res.text
+
+assert os.environ.get("DISABLE_TRUSTSTORE") == "true"
+assert os.environ.get("LANGGRAPH_ALLOW_BLOCKING") == "true"
+assert os.environ.get("N_JOBS_PER_WORKER") == "2"
 """
             env = {
                 k: v

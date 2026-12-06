@@ -1,5 +1,7 @@
+import asyncio
 from dataclasses import dataclass
 from enum import StrEnum
+from weakref import WeakKeyDictionary
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -71,6 +73,22 @@ class BackendApiError(Exception):
         return f"Backend API request failed ({self.status_code}): {self.detail}"
 
 
+_SHARED_CLIENTS: WeakKeyDictionary[
+    asyncio.AbstractEventLoop,
+    httpx.AsyncClient,
+] = WeakKeyDictionary()
+
+
+def _get_shared_http_client(timeout: float) -> httpx.AsyncClient:
+    """Return a loop-scoped AsyncClient to reuse TCP/TLS connections."""
+    loop = asyncio.get_running_loop()
+    client = _SHARED_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(timeout=timeout)
+        _SHARED_CLIENTS[loop] = client
+    return client
+
+
 class BackendApiClient:
     def __init__(
         self,
@@ -83,6 +101,11 @@ class BackendApiClient:
         self._timeout = timeout
         self._http_client = http_client
 
+    def _client(self) -> httpx.AsyncClient:
+        if self._http_client is not None:
+            return self._http_client
+        return _get_shared_http_client(self._timeout)
+
     async def get_study_chat_context(
         self,
         flashcard_set_id: str,
@@ -93,18 +116,12 @@ class BackendApiClient:
             f"{self._base_url}/internal/v1/study-chat/"
             f"{flashcard_set_id}/context"
         )
-
-        if self._http_client is not None:
-            response = await self._http_client.get(
-                request_url,
-                headers=headers,
-                timeout=self._timeout,
-            )
-            return self._parse_response(response)
-
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.get(request_url, headers=headers)
-            return self._parse_response(response)
+        response = await self._client().get(
+            request_url,
+            headers=headers,
+            timeout=self._timeout,
+        )
+        return self._parse_response(response)
 
     async def persist_study_chat_inspection(
         self,
@@ -118,46 +135,35 @@ class BackendApiClient:
             f"{flashcard_set_id}/inspection"
         )
         payload = request.model_dump(mode="json")
-
-        if self._http_client is not None:
-            response = await self._http_client.post(
-                request_url,
-                headers=headers,
-                json=payload,
-                timeout=self._timeout,
-            )
-            return self._parse_inspection_response(response)
-
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(
-                request_url,
-                headers=headers,
-                json=payload,
-            )
-            return self._parse_inspection_response(response)
+        response = await self._client().post(
+            request_url,
+            headers=headers,
+            json=payload,
+            timeout=self._timeout,
+        )
+        return self._parse_inspection_response(response)
 
     @staticmethod
+    def _raise_for_error(response: httpx.Response) -> None:
+        if response.is_error:
+            try:
+                detail = response.json().get("detail", response.text)
+            except ValueError:
+                detail = response.text
+            raise BackendApiError(response.status_code, str(detail))
+
+    @classmethod
     def _parse_response(
+        cls,
         response: httpx.Response,
     ) -> StudyChatContextResponse:
-        if response.is_error:
-            try:
-                detail = response.json().get("detail", response.text)
-            except ValueError:
-                detail = response.text
-            raise BackendApiError(response.status_code, str(detail))
-
+        cls._raise_for_error(response)
         return StudyChatContextResponse.model_validate(response.json())
 
-    @staticmethod
+    @classmethod
     def _parse_inspection_response(
+        cls,
         response: httpx.Response,
     ) -> InlineInspectorSchema:
-        if response.is_error:
-            try:
-                detail = response.json().get("detail", response.text)
-            except ValueError:
-                detail = response.text
-            raise BackendApiError(response.status_code, str(detail))
-
+        cls._raise_for_error(response)
         return InlineInspectorSchema.model_validate(response.json())

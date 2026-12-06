@@ -1,9 +1,11 @@
+import os
 from pathlib import Path
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
+_ENV_FILES = None if os.environ.get("VERCEL") else (ROOT_DIR / ".env", ".env")
 
 
 class Settings(BaseSettings):
@@ -24,7 +26,7 @@ class Settings(BaseSettings):
     openai_temperature: float = 0.7
     openai_timeout: int = 60
     model_config = SettingsConfigDict(
-        env_file=(ROOT_DIR / ".env", ".env"),
+        env_file=_ENV_FILES,
         env_file_encoding="utf-8",
         extra="ignore",
     )

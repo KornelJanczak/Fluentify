@@ -5,11 +5,9 @@ description = "LangGraph orchestration service for the English AI Tutor study ch
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",
-    "langchain>=1.4.4",
     "langchain-openai>=1.7.2",
     "langgraph>=1.2.14",
     "langgraph-cli[inmem]>=0.4.0",
-    "langgraph-checkpoint-postgres>=3.2.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
 ]

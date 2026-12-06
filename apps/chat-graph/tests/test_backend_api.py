@@ -51,3 +51,52 @@ async def test_get_study_chat_context_raises_for_backend_error() -> None:
 
         with pytest.raises(BackendApiError, match="Flashcard set not found"):
             await api.get_study_chat_context("missing", "token-123")
+
+
+@pytest.mark.asyncio
+async def test_backend_api_reuses_loop_scoped_http_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created_clients: list[httpx.AsyncClient] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "original_message": "I has a car.",
+                "corrected_message": "I have a car.",
+                "errors": [],
+            },
+        )
+
+    real_async_client = httpx.AsyncClient
+
+    def fake_async_client(*_args, **kwargs) -> httpx.AsyncClient:
+        client = real_async_client(
+            transport=httpx.MockTransport(handler),
+            **kwargs,
+        )
+        created_clients.append(client)
+        return client
+
+    from chat_graph import backend_api as backend_api_module
+    from chat_graph.backend_api import InlineInspectorSchema, StudyChatInspectionRequest
+
+    backend_api_module._SHARED_CLIENTS.clear()
+    monkeypatch.setattr(backend_api_module.httpx, "AsyncClient", fake_async_client)
+
+    api = BackendApiClient("http://backend")
+    req = StudyChatInspectionRequest(
+        inspection=InlineInspectorSchema(original_message="I has a car."),
+        inspection_request_id="req-1",
+        model_name="gpt-4o",
+        prompt_version="v1",
+    )
+
+    first = await api.persist_study_chat_inspection("set-1", req, "tok-1")
+    second = await api.persist_study_chat_inspection("set-1", req, "tok-2")
+
+    assert first.corrected_message == "I have a car."
+    assert second.corrected_message == "I have a car."
+    assert len(created_clients) == 1
+    await created_clients[0].aclose()
