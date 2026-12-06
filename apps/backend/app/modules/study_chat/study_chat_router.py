@@ -184,7 +184,7 @@ async def study_chat_upload_tts_audio(
 ) -> AudioUploadResponseSchema:
     """Upload TTS audio (WAV) to Neon Object Storage after a successful stream."""
     # Verify that the current user owns or has access to this flashcard set
-    flashcard_set = await flashcard_set_service.get_flashcard_set_by_id(
+    flashcard_set = await flashcard_set_service.get_flashcard_set(
         flashcard_set_id=flashcard_set_id,
         user_id=str(current_user.id),
     )

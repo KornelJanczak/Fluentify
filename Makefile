@@ -83,10 +83,11 @@ revision:
 
 # Services
 sync-config:
+	cp services.config.json apps/frontend/services.config.json
 	cp services.config.json apps/backend/services.config.json
 	cp services.config.json apps/chat-graph/services.config.json
 
-frontend:
+frontend: sync-config
 	cd apps/frontend && bun run dev
 
 backend: sync-config
@@ -101,7 +102,7 @@ dev: sync-config
 # Tests
 test: frontend-test backend-test graph-test
 
-frontend-test:
+frontend-test: sync-config
 	cd apps/frontend && bun run test
 
 backend-test: sync-config

@@ -1,4 +1,4 @@
-import serviceConfig from "../../../../services.config.json";
+import serviceConfig from "@/services.config.json";
 
 export type ServiceName = "backend" | "chatGraph";
 

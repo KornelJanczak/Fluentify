@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getApiUrl, getServiceUrl, resolveApiUrl } from "../client";
 
@@ -114,5 +116,15 @@ describe("getApiUrl, getServiceUrl, and resolveApiUrl", () => {
     expect(getServiceUrl("chatGraph", { absolute: true })).toBe(
       "https://graph.example.com",
     );
+  });
+
+  it("keeps frontend services.config.json in sync with repo root", () => {
+    const frontendConfig = JSON.parse(
+      readFileSync(path.resolve(__dirname, "../../../services.config.json"), "utf-8"),
+    );
+    const rootConfig = JSON.parse(
+      readFileSync(path.resolve(__dirname, "../../../../../services.config.json"), "utf-8"),
+    );
+    expect(frontendConfig).toEqual(rootConfig);
   });
 });

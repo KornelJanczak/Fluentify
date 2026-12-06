@@ -39,7 +39,7 @@ def test_user() -> User:
 @pytest.fixture
 def mock_flashcard_set_service() -> FlashcardSetService:
     service = MagicMock(spec=FlashcardSetService)
-    service.get_flashcard_set_by_id = AsyncMock(
+    service.get_flashcard_set = AsyncMock(
         return_value=FlashcardSet(
             id="set-1",
             user_id="user-abc",
@@ -230,7 +230,7 @@ async def test_router_upload_rejects_unowned_set(
 ):
     """Upload to non-existent or unowned flashcard set returns 404."""
     unowned_service = MagicMock(spec=FlashcardSetService)
-    unowned_service.get_flashcard_set_by_id = AsyncMock(return_value=None)
+    unowned_service.get_flashcard_set = AsyncMock(return_value=None)
 
     mock_file = MagicMock()
     mock_file.read = AsyncMock(return_value=tiny_wav)
@@ -337,3 +337,38 @@ async def test_router_upload_maps_service_error_to_502(
         )
 
     assert exc_info.value.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_router_upload_uses_real_flashcard_set_service_contract(
+    test_user: User,
+    mock_audio_service: StudyChatAudioService,
+    tiny_wav: bytes,
+):
+    """Regression test: router calls FlashcardSetService.get_flashcard_set (not a mocked non-existent method)."""
+    fake_repository = MagicMock()
+    fake_repository.session.in_transaction = MagicMock(return_value=True)
+    fake_repository.get_flashcard_set_by_id = AsyncMock(
+        return_value=FlashcardSet(
+            id="set-1",
+            user_id=str(test_user.id),
+            name="Vocabulary",
+        )
+    )
+    real_flashcard_set_service = FlashcardSetService(repository=fake_repository)
+
+    mock_file = MagicMock()
+    mock_file.read = AsyncMock(return_value=tiny_wav)
+
+    response = await study_chat_upload_tts_audio(
+        flashcard_set_id="set-1",
+        file=mock_file,
+        current_user=test_user,
+        flashcard_set_service=real_flashcard_set_service,
+        audio_service=mock_audio_service,
+    )
+
+    fake_repository.get_flashcard_set_by_id.assert_awaited_once_with(
+        "set-1", str(test_user.id)
+    )
+    assert response.key == "tts-audio/user-abc/set-1/uuid.wav"
