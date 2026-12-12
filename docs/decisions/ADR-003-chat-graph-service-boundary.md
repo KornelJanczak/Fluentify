@@ -41,9 +41,7 @@ validate the token and re-check resource ownership for every business request.
 A `thread_id` is a checkpoint identifier and must not be used as an
 authorization mechanism.
 
-The frontend uses the native LangGraph SDK/protocol to communicate with
-`chat-graph`. A custom WebSocket or SSE adapter is only added if the native
-protocol cannot satisfy the required streaming behavior.
+The frontend uses single-request SSE streaming (`POST /chat-graph/threads/{threadId}/runs/stream`) to `apps/chat-graph`, while `apps/backend` reads thread messages server-to-server from `GET /threads/{threadId}/state` for `GET /study-chat/{flashcardSetId}/history`. `apps/chat-graph` persists thread checkpoints in PostgreSQL via `AsyncPostgresSaver` (`psycopg[binary]`).
 
 ## Alternatives Considered
 

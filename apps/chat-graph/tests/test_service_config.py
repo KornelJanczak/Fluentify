@@ -73,5 +73,4 @@ def test_resolve_backend_api_urls_vercel_keeps_binding_and_fallback(
     assert service_config.resolve_backend_api_urls() == (
         "https://backend.service.internal",
         "https://fluentify-preview.vercel.app/api",
-        "https://fluentify-gules.vercel.app/api",
     )

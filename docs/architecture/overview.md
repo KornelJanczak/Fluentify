@@ -8,8 +8,9 @@ English AI Tutor is a backend-first application for learning English through fla
 
 ## Main Areas
 
-- `backend/` — FastAPI application, persistence, AI integrations, and LangGraph entry points.
-- `frontend/` — Next.js user interface.
+- `apps/backend/` — FastAPI application, persistence, AI integrations, and internal study-chat APIs.
+- `apps/chat-graph/` — FastAPI + LangGraph orchestration service with PostgreSQL checkpoint persistence.
+- `apps/frontend/` — Next.js user interface.
 - `docs/` — architecture, engineering practices, and architectural decisions.
 
 ## Current Boundaries

@@ -244,7 +244,7 @@ Alternatively, you can run services individually in separate terminal sessions:
 |---|---|---|
 | `make frontend` | Next.js Client | [http://localhost:3000](http://localhost:3000) |
 | `make backend` | FastAPI Core API | [http://localhost:8000/docs](http://localhost:8000/docs) (Swagger UI) |
-| `make graph` | LangGraph Server | [http://127.0.0.1:8123](http://127.0.0.1:8123) |
+| `make graph` | Chat Graph FastAPI Server | [http://127.0.0.1:8123](http://127.0.0.1:8123) |
 
 ---
 

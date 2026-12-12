@@ -127,4 +127,34 @@ describe("getApiUrl, getServiceUrl, and resolveApiUrl", () => {
     );
     expect(frontendConfig).toEqual(rootConfig);
   });
+
+  it("uses VERCEL_URL instead of production URL during Vercel Preview SSR", () => {
+    const originalVercelEnv = process.env.VERCEL_ENV;
+    const originalVercelUrl = process.env.VERCEL_URL;
+    const originalProdUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+
+    try {
+      process.env.VERCEL = "1";
+      process.env.VERCEL_ENV = "preview";
+      process.env.VERCEL_URL = "preview-branch.vercel.app";
+      process.env.VERCEL_PROJECT_PRODUCTION_URL = "prod.vercel.app";
+      process.env.NEXT_PUBLIC_LANGGRAPH_API_URL = "http://127.0.0.1:8123";
+      vi.stubGlobal("window", undefined);
+
+      expect(getServiceUrl("chatGraph", { absolute: true })).toBe(
+        "https://preview-branch.vercel.app/chat-graph",
+      );
+      expect(getServiceUrl("backend")).toBe(
+        "https://preview-branch.vercel.app/api",
+      );
+    } finally {
+      if (originalVercelEnv === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = originalVercelEnv;
+      if (originalVercelUrl === undefined) delete process.env.VERCEL_URL;
+      else process.env.VERCEL_URL = originalVercelUrl;
+      if (originalProdUrl === undefined)
+        delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      else process.env.VERCEL_PROJECT_PRODUCTION_URL = originalProdUrl;
+    }
+  });
 });

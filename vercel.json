@@ -7,7 +7,7 @@
       "entrypoint": "app.main:app",
       "routes": [
         {
-          "src": "/api/(.*)",
+          "src": "/api(?:/(.*))?",
           "transforms": [
             {
               "type": "request.path",
@@ -15,6 +15,14 @@
               "args": "/$1"
             }
           ]
+        }
+      ],
+      "bindings": [
+        {
+          "type": "service",
+          "service": "chat-graph",
+          "format": "url",
+          "env": "LANGGRAPH_API_URL"
         }
       ]
     },
@@ -24,7 +32,7 @@
       "entrypoint": "main:app",
       "routes": [
         {
-          "src": "/chat-graph/(.*)",
+          "src": "/chat-graph(?:/(.*))?",
           "transforms": [
             {
               "type": "request.path",
@@ -58,9 +66,21 @@
   },
   "rewrites": [
     {
+      "source": "/api",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/api/(.*)",
       "destination": {
         "service": "backend"
+      }
+    },
+    {
+      "source": "/chat-graph",
+      "destination": {
+        "service": "chat-graph"
       }
     },
     {

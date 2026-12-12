@@ -110,7 +110,8 @@ async def test_backend_api_falls_back_on_connect_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         attempted_urls.append(str(request.url))
         if request.url.host == "broken.internal":
-            raise httpx.ConnectError("All connection attempts failed", request=request)
+            raise httpx.ConnectError(
+                "All connection attempts failed", request=request)
         return httpx.Response(
             200,
             json={
@@ -134,5 +135,95 @@ async def test_backend_api_falls_back_on_connect_error() -> None:
     assert result.analysis_summary == "Summary"
     assert attempted_urls == [
         "https://broken.internal/internal/v1/study-chat/set-123/context",
+        "https://fluentify.vercel.app/api/internal/v1/study-chat/set-123/context",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_shared_http_client_does_not_retain_or_forward_cookies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_cookies: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_cookies.append(request.headers.get("cookie"))
+        return httpx.Response(
+            200,
+            headers={"set-cookie": "session=secret; Path=/"},
+            json={
+                "original_message": "I has a car.",
+                "corrected_message": "I have a car.",
+                "errors": [],
+            },
+        )
+
+    real_async_client = httpx.AsyncClient
+
+    def fake_async_client(*_args, **kwargs) -> httpx.AsyncClient:
+        return real_async_client(
+            transport=httpx.MockTransport(handler),
+            **kwargs,
+        )
+
+    from chat_graph import backend_api as backend_api_module
+    from chat_graph.backend_api import InlineInspectorSchema, StudyChatInspectionRequest
+
+    backend_api_module._SHARED_CLIENTS.clear()
+    monkeypatch.setattr(backend_api_module.httpx,
+                        "AsyncClient", fake_async_client)
+
+    api = BackendApiClient("http://backend")
+    req = StudyChatInspectionRequest(
+        inspection=InlineInspectorSchema(original_message="I has a car."),
+        inspection_request_id="req-cookie",
+        model_name="gpt-4o",
+        prompt_version="v1",
+    )
+
+    await api.persist_study_chat_inspection("set-1", req, "tok-1")
+    await api.persist_study_chat_inspection("set-1", req, "tok-2")
+
+    assert seen_cookies == [None, None]
+    await backend_api_module.close_shared_http_clients()
+
+
+@pytest.mark.asyncio
+async def test_backend_api_falls_back_on_connect_timeout_and_502() -> None:
+    attempted_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempted_urls.append(str(request.url))
+        if request.url.host == "timeout.internal":
+            raise httpx.ConnectTimeout("Timed out", request=request)
+        if request.url.host == "gateway.internal":
+            return httpx.Response(502, text="Bad Gateway")
+        return httpx.Response(
+            200,
+            json={
+                "flashcard_set": {
+                    "id": "set-123",
+                    "name": "Travel",
+                    "flashcard_count": 0,
+                    "flashcards": [],
+                },
+                "analysis_summary": "Summary",
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        api = BackendApiClient(
+            [
+                "https://timeout.internal",
+                "https://gateway.internal",
+                "https://fluentify.vercel.app/api",
+            ],
+            http_client=client,
+        )
+        result = await api.get_study_chat_context("set-123", "token-123")
+
+    assert result.analysis_summary == "Summary"
+    assert attempted_urls == [
+        "https://timeout.internal/internal/v1/study-chat/set-123/context",
+        "https://gateway.internal/internal/v1/study-chat/set-123/context",
         "https://fluentify.vercel.app/api/internal/v1/study-chat/set-123/context",
     ]

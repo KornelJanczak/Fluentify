@@ -7,49 +7,21 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useStream } from "@langchain/react";
-import { Client } from "@langchain/langgraph-sdk/client";
 
-import { getServiceUrl } from "@/infrastructure/http/client";
 import { getAccessToken, getCurrentUserId } from "@/modules/auth/api";
 import {
   getStudyChatHistory,
   type Inspector,
-  type LangGraphThreadMessage,
+  type StudyChatHistoryMessage,
 } from "../api";
+import { getStreamError, streamStudyChatRun } from "../stream";
 import { getStudyChatThreadId } from "../utils/thread";
-
-export type StudyChatInspector = {
-  original_message: string;
-  corrected_message: string | null;
-  errors: Array<{
-    original_fragment: string;
-    corrected_fragment: string;
-    error_type: string;
-    explanation: string;
-  }>;
-};
 
 export type StudyChatMessage = {
   id: string;
   type: "human" | "ai";
   content: string;
   inlineInspector?: Inspector | null;
-};
-
-type StudyChatState = {
-  messages: Array<{
-    role?: string;
-    type?: string;
-    content: unknown;
-  }>;
-  inline_inspector?: StudyChatInspector;
-  reply?: string;
-  flashcard_set_id?: string;
-  user_id?: string;
-  thread_id?: string;
-  language_level?: string;
-  inspection_request_id?: string;
 };
 
 type UseStudyChatResult = {
@@ -67,39 +39,15 @@ function createMessageId(): string {
   return crypto.randomUUID();
 }
 
-function getContent(message: { content?: unknown }): string {
-  if (typeof message.content === "string") return message.content;
-  if (!Array.isArray(message.content)) return "";
-
-  return message.content
-    .filter(
-      (block): block is { text?: string } =>
-        typeof block === "object" && block !== null,
-    )
-    .map((block) => block.text ?? "")
-    .join("");
-}
-
-function isInspectorPayload(content: string): boolean {
-  const trimmed = content.trim();
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return false;
-  try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    return Boolean(
-      parsed &&
-        typeof parsed === "object" &&
-        "original_message" in parsed &&
-        "errors" in parsed,
-    );
-  } catch {
-    return false;
-  }
-}
-
-function getStreamError(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "The live chat request failed.";
+function mapHistoryToMessages(
+  history: StudyChatHistoryMessage[],
+): StudyChatMessage[] {
+  return history.map((item) => ({
+    id: createMessageId(),
+    type: item.role === "user" ? "human" : "ai",
+    content: item.content,
+    inlineInspector: item.inline_inspector,
+  }));
 }
 
 export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
@@ -107,12 +55,6 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
     () => () => undefined,
     getAccessToken,
     () => null,
-  );
-
-  const defaultHeaders = useMemo(
-    () =>
-      accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-    [accessToken],
   );
 
   const currentUserId = useMemo(
@@ -125,27 +67,6 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
     return getStudyChatThreadId(currentUserId, flashcardSetId);
   }, [accessToken, currentUserId, flashcardSetId]);
 
-  const langGraphApiUrl = getServiceUrl("chatGraph", { absolute: true });
-
-  const client = useMemo(
-    () =>
-      new Client({
-        apiUrl: langGraphApiUrl,
-        defaultHeaders,
-      }),
-    [langGraphApiUrl, defaultHeaders],
-  );
-
-  const stream = useStream<StudyChatState>({
-    assistantId: "study_chat",
-    client,
-    apiUrl: langGraphApiUrl,
-    threadId: calculatedThreadId,
-    defaultHeaders,
-    optimistic: false,
-    streamIdleReconnect: "auto",
-  });
-
   const [messages, setMessages] = useState<StudyChatMessage[]>([]);
   const [streamedReplyText, setStreamedReplyText] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
@@ -155,59 +76,21 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
     error: string;
   } | null>(null);
   const [submitError, setSubmitError] = useState("");
-  const activeHumanIdRef = useRef<string | null>(null);
-  const activeAssistantIdRef = useRef<string | null>(null);
-  const activeInspectionRequestIdRef = useRef<string | null>(null);
-  const baselineAiIdsRef = useRef<Set<string> | null>(null);
-  const baselineAiCountRef = useRef<number>(0);
-  const baselineReplyRef = useRef<string | null>(null);
-  const stopStreamRef = useRef(stream.stop);
-
-  useEffect(() => {
-    stopStreamRef.current = stream.stop;
-  }, [stream.stop]);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    activeHumanIdRef.current = null;
-    activeAssistantIdRef.current = null;
-    activeInspectionRequestIdRef.current = null;
-    baselineAiIdsRef.current = null;
-    baselineAiCountRef.current = 0;
-    baselineReplyRef.current = null;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
 
     if (!accessToken) {
       return;
     }
 
-    const loadHistory = async () => {
-      let threadMessages: LangGraphThreadMessage[] = [];
-      if (calculatedThreadId) {
-        try {
-          const state =
-            await client.threads.getState<StudyChatState>(calculatedThreadId);
-          if (Array.isArray(state?.values?.messages)) {
-            threadMessages = state.values.messages;
-          }
-        } catch {
-          // Thread may not exist yet for a new flashcard set.
-          threadMessages = [];
-        }
-      }
-
-      return getStudyChatHistory(flashcardSetId, accessToken, threadMessages);
-    };
-
-    loadHistory()
+    getStudyChatHistory(flashcardSetId, accessToken)
       .then((history) => {
         if (cancelled) return;
-
-        const historyMessages = history.map((item) => ({
-          id: createMessageId(),
-          type: item.role === "user" ? ("human" as const) : ("ai" as const),
-          content: item.content,
-          inlineInspector: item.inline_inspector,
-        }));
+        const historyMessages = mapHistoryToMessages(history);
         setMessages(historyMessages);
         setHistoryState({
           flashcardSetId,
@@ -217,6 +100,7 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
       })
       .catch((requestError) => {
         if (!cancelled) {
+          setMessages([]);
           setHistoryState({
             flashcardSetId,
             messages: [],
@@ -227,115 +111,9 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
 
     return () => {
       cancelled = true;
-      void stopStreamRef.current();
+      abortControllerRef.current?.abort();
     };
-  }, [flashcardSetId, accessToken, client, calculatedThreadId]);
-
-  useEffect(() => {
-    const assistantId = activeAssistantIdRef.current;
-    if (!assistantId) return;
-
-    const baselineAiIds = baselineAiIdsRef.current;
-    const baselineCount = baselineAiCountRef.current;
-    const aiMessages = stream.messages.filter(
-      (message) => message.type === "ai",
-    );
-
-    const isNewTurn =
-      aiMessages.length > baselineCount ||
-      aiMessages.some((message) =>
-        Boolean(message.id && !baselineAiIds?.has(message.id)),
-      );
-
-    const candidateAiMessages = aiMessages.filter(
-      (message) =>
-        (aiMessages.length > baselineCount ||
-          Boolean(message.id && !baselineAiIds?.has(message.id))) &&
-        !isInspectorPayload(getContent(message)),
-    );
-    const currentAiMessage = isNewTurn
-      ? (candidateAiMessages.at(-1) ?? null)
-      : null;
-
-    const streamedContent = currentAiMessage
-      ? getContent(currentAiMessage)
-      : "";
-    const isNewReply =
-      Boolean(stream.values.reply) &&
-      stream.values.reply !== baselineReplyRef.current;
-
-    if (isNewReply) {
-      setStreamedReplyText(stream.values.reply ?? "");
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === assistantId
-            ? { ...message, content: stream.values.reply ?? "" }
-            : message,
-        ),
-      );
-    } else if (streamedContent) {
-      setStreamedReplyText(streamedContent);
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === assistantId
-            ? { ...message, content: streamedContent }
-            : message,
-        ),
-      );
-    }
-  }, [stream.messages, stream.values.reply]);
-
-  useEffect(() => {
-    if (stream.isLoading) return;
-
-    setIsStreaming(false);
-
-    if (stream.error) {
-      const assistantId = activeAssistantIdRef.current;
-      if (assistantId) {
-        setMessages((current) =>
-          current.filter(
-            (message) => message.id !== assistantId || message.content !== "",
-          ),
-        );
-      }
-      activeHumanIdRef.current = null;
-      activeAssistantIdRef.current = null;
-      activeInspectionRequestIdRef.current = null;
-      baselineAiIdsRef.current = null;
-      baselineReplyRef.current = null;
-      return;
-    }
-
-    const humanId = activeHumanIdRef.current;
-    const inspection = stream.values.inline_inspector;
-    const inspectionRequestId = activeInspectionRequestIdRef.current;
-    if (
-      humanId &&
-      inspectionRequestId &&
-      inspection &&
-      stream.values.inspection_request_id === inspectionRequestId
-    ) {
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === humanId
-            ? { ...message, inlineInspector: inspection }
-            : message,
-        ),
-      );
-    }
-
-    activeHumanIdRef.current = null;
-    activeAssistantIdRef.current = null;
-    activeInspectionRequestIdRef.current = null;
-    baselineAiIdsRef.current = null;
-    baselineReplyRef.current = null;
-  }, [
-    stream.isLoading,
-    stream.error,
-    stream.values.inline_inspector,
-    stream.values.inspection_request_id,
-  ]);
+  }, [flashcardSetId, accessToken]);
 
   const isHistoryLoading =
     Boolean(accessToken) && historyState?.flashcardSetId !== flashcardSetId;
@@ -345,7 +123,6 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
       : [];
   const error =
     submitError ||
-    (stream.error ? getStreamError(stream.error) : "") ||
     (historyState?.flashcardSetId === flashcardSetId
       ? historyState.error
       : "") ||
@@ -356,24 +133,22 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
     languageLevel: string,
   ): Promise<void> => {
     const message = rawMessage.trim();
-    if (!message || isHistoryLoading || stream.isLoading || !accessToken)
+    if (
+      !message ||
+      isHistoryLoading ||
+      isStreaming ||
+      !accessToken ||
+      !calculatedThreadId
+    ) {
       return;
+    }
 
     const humanId = createMessageId();
     const assistantId = createMessageId();
-    activeHumanIdRef.current = humanId;
-    activeAssistantIdRef.current = assistantId;
     const inspectionRequestId = crypto.randomUUID();
-    activeInspectionRequestIdRef.current = inspectionRequestId;
-    baselineAiIdsRef.current = new Set(
-      stream.messages
-        .filter((item) => item.type === "ai" && item.id)
-        .map((item) => item.id as string),
-    );
-    baselineAiCountRef.current = stream.messages.filter(
-      (item) => item.type === "ai",
-    ).length;
-    baselineReplyRef.current = stream.values.reply ?? null;
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
     setSubmitError("");
     setStreamedReplyText("");
     setIsStreaming(true);
@@ -383,33 +158,62 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
       { id: assistantId, type: "ai", content: "" },
     ]);
 
+    let accumulated = "";
+
     try {
-      await stream.submit(
-        {
-          messages: [{ role: "user", content: message }],
-          flashcard_set_id: flashcardSetId,
-          thread_id: calculatedThreadId ?? flashcardSetId,
-          language_level: languageLevel,
-          inspection_request_id: inspectionRequestId,
+      await streamStudyChatRun({
+        threadId: calculatedThreadId,
+        flashcardSetId,
+        message,
+        languageLevel,
+        inspectionRequestId,
+        accessToken,
+        signal: abortController.signal,
+        onToken: (token) => {
+          accumulated += token;
+          setStreamedReplyText(accumulated);
+          setMessages((current) =>
+            current.map((item) =>
+              item.id === assistantId ? { ...item, content: accumulated } : item,
+            ),
+          );
         },
-        {
-          threadId: calculatedThreadId ?? undefined,
-          multitaskStrategy: "reject",
+        onValues: (values) => {
+          if (values.reply) {
+            setStreamedReplyText(values.reply);
+            setMessages((current) =>
+              current.map((item) =>
+                item.id === assistantId
+                  ? { ...item, content: values.reply ?? item.content }
+                  : item,
+              ),
+            );
+          }
+          if (values.inline_inspector) {
+            setMessages((current) =>
+              current.map((item) =>
+                item.id === humanId
+                  ? { ...item, inlineInspector: values.inline_inspector }
+                  : item,
+              ),
+            );
+          }
         },
-      );
-    } catch (submitError) {
-      setSubmitError(getStreamError(submitError));
+      });
+    } catch (requestError) {
+      if (!abortController.signal.aborted) {
+        setSubmitError(getStreamError(requestError));
+        setMessages((current) =>
+          current.filter(
+            (item) => item.id !== assistantId || item.content !== "",
+          ),
+        );
+      }
+    } finally {
+      if (abortControllerRef.current === abortController) {
+        abortControllerRef.current = null;
+      }
       setIsStreaming(false);
-      setMessages((current) =>
-        current.filter(
-          (item) => item.id !== assistantId || item.content !== "",
-        ),
-      );
-      activeHumanIdRef.current = null;
-      activeAssistantIdRef.current = null;
-      activeInspectionRequestIdRef.current = null;
-      baselineAiIdsRef.current = null;
-      baselineReplyRef.current = null;
     }
   };
 
@@ -419,7 +223,7 @@ export function useStudyChat(flashcardSetId: string): UseStudyChatResult {
       : messages.length
         ? messages
         : historyMessages,
-    isLoading: stream.isLoading,
+    isLoading: isStreaming,
     isHistoryLoading,
     isReady: Boolean(accessToken),
     error,

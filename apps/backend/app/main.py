@@ -1,6 +1,7 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from urllib.parse import unquote
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,13 +46,18 @@ class StripPrefixMiddleware:
             path = scope.get("path", "")
             if path == self.prefix or path.startswith(f"{self.prefix}/"):
                 stripped_path = path[len(self.prefix) :] or "/"
-                scope = {**scope, "path": stripped_path}
+                existing_root = scope.get("root_path", "").rstrip("/")
+                scope = {
+                    **scope,
+                    "path": stripped_path,
+                    "root_path": f"{existing_root}{self.prefix}",
+                }
                 raw_path = scope.get("raw_path")
-                if isinstance(raw_path, bytes) and (
-                    raw_path == self._prefix_bytes
-                    or raw_path.startswith(self._prefix_bytes + b"/")
-                ):
-                    scope["raw_path"] = raw_path[len(self._prefix_bytes) :] or b"/"
+                if isinstance(raw_path, bytes):
+                    decoded_raw = unquote(raw_path.decode("latin-1"))
+                    if decoded_raw == self.prefix or decoded_raw.startswith(f"{self.prefix}/"):
+                        stripped_raw = decoded_raw[len(self.prefix) :] or "/"
+                        scope["raw_path"] = stripped_raw.encode("latin-1")
         await self.app(scope, receive, send)
 
 

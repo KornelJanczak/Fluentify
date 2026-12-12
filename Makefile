@@ -94,7 +94,7 @@ backend: sync-config
 	cd apps/backend && uv run python -m fastapi dev app/main.py
 
 graph: sync-config
-	cd apps/chat-graph && BROWSER=google-chrome uv run langgraph dev --port 8123 --tunnel
+	cd apps/chat-graph && uv run python -m uvicorn main:app --host 127.0.0.1 --port 8123 --reload
 
 dev: sync-config
 	$(MAKE) -j3 frontend backend graph

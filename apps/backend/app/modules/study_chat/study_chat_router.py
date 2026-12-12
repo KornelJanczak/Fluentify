@@ -12,11 +12,13 @@ from app.modules.flashcard_sets.flashcard_set_service import (
 from app.modules.study_chat.chat_schema import (
     AudioUploadResponseSchema,
     StudyChatHistoryMessageSchema,
-    StudyChatHistoryRequestSchema,
     StudyChatTranscriptionResponseSchema,
 )
 from app.modules.study_chat.study_chat_audio_service import StudyChatAudioService
 from app.modules.study_chat.study_chat_dependencies import (
+    ChatGraphClient,
+    ChatGraphError,
+    get_chat_graph_client,
     get_study_chat_audio_service,
     get_study_chat_history_service,
     get_study_chat_transcription_service,
@@ -131,14 +133,14 @@ async def study_chat_transcribe(
         ) from exc
 
 
-@router.post(
+@router.get(
     "/{flashcard_set_id}/history",
     response_model=list[StudyChatHistoryMessageSchema],
 )
 async def study_chat_history(
     flashcard_set_id: str,
-    payload: StudyChatHistoryRequestSchema,
     current_user: User = Depends(get_current_user),
+    chat_graph_client: ChatGraphClient = Depends(get_chat_graph_client),
     history_service: StudyChatHistoryService = Depends(
         get_study_chat_history_service
     ),
@@ -155,11 +157,24 @@ async def study_chat_history(
     )
 
     try:
+        messages = await chat_graph_client.get_thread_messages(thread_id)
+    except ChatGraphError as error:
+        logger.error(
+            "Failed to fetch thread state for thread_id=%s: %s",
+            thread_id,
+            error,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Chat history service is temporarily unavailable.",
+        ) from error
+
+    try:
         return await history_service.get_history(
             flashcard_set_id=flashcard_set_id,
             user_id=str(current_user.id),
             thread_id=thread_id,
-            messages=payload.messages,
+            messages=messages,
         )
     except LookupError as error:
         raise HTTPException(

@@ -62,11 +62,18 @@ class StudyChatHistoryService:
 
         for message in messages:
             if isinstance(message, dict):
-                role = message.get("role") or message.get("type")
+                raw_role = message.get("role") or message.get("type")
                 content = _extract_content_text(message.get("content", ""))
             elif isinstance(message, (HumanMessage, AIMessage)):
-                role = "user" if isinstance(message, HumanMessage) else "assistant"
+                raw_role = "user" if isinstance(message, HumanMessage) else "assistant"
                 content = _extract_content_text(message.content)
+            else:
+                continue
+
+            if raw_role in ("user", "human"):
+                normalized_role = "user"
+            elif raw_role in ("assistant", "ai"):
+                normalized_role = "assistant"
             else:
                 continue
 
@@ -74,21 +81,21 @@ class StudyChatHistoryService:
                 continue
 
             inline_inspector = None
-            if role in ("user", "human"):
-                while analysis_index < len(analyses):
-                    analysis = analyses[analysis_index]
-                    analysis_index += 1
+            if normalized_role == "user":
+                for match_index in range(analysis_index, len(analyses)):
+                    analysis = analyses[match_index]
                     if analysis.original_message == content:
                         inline_inspector = InlineInspectorSchema(
                             original_message=analysis.original_message,
                             corrected_message=analysis.corrected_message,
                             errors=analysis.language_errors,
                         )
+                        analysis_index = match_index + 1
                         break
 
             history.append(
                 StudyChatHistoryMessageSchema(
-                    role="user" if role in ("user", "human") else "assistant",
+                    role=normalized_role,
                     content=content,
                     inline_inspector=inline_inspector,
                 )

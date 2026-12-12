@@ -1,12 +1,8 @@
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.modules.error_analysis.error_analysis_schema import InlineInspectorSchema
-
-
-class StudyChatHistoryRequestSchema(BaseModel):
-    messages: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class StudyChatHistoryMessageSchema(BaseModel):

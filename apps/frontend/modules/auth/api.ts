@@ -62,6 +62,9 @@ export function getCurrentUserId(token?: string): string | null {
     if (parts.length < 2) return null;
     const jsonString = decodeBase64Url(parts[1]);
     const payload = JSON.parse(jsonString) as Record<string, unknown>;
+    if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
+      return null;
+    }
     return typeof payload.sub === "string" ? payload.sub : null;
   } catch {
     return null;

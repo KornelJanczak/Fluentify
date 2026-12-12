@@ -41,3 +41,14 @@ def create_ai_client(profile: AiProfile) -> BaseChatModel:
         client = _build_chat_client(profile, api_key)
         cache[cache_key] = client
     return client
+
+
+async def close_cached_ai_clients() -> None:
+    """Close any underlying async HTTP clients on cached ChatOpenAI instances."""
+    caches = list(_LOOP_CLIENT_CACHE.values())
+    _LOOP_CLIENT_CACHE.clear()
+    for cache in caches:
+        for client in cache.values():
+            http_async_client = getattr(client, "http_async_client", None)
+            if http_async_client is not None and hasattr(http_async_client, "aclose"):
+                await http_async_client.aclose()

@@ -1,9 +1,12 @@
+from collections.abc import Sequence
 from fastapi import Depends
+import httpx
 from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
+from app.service_config import resolve_chat_graph_urls
 from app.infrastructure.storage.s3_storage_client import S3StorageClient
 from app.modules.error_analysis.error_analysis_repository import (
     StudyChatErrorAnalysisRepository,
@@ -22,6 +25,62 @@ from app.modules.study_chat.study_chat_transcription_service import (
     StudyChatTranscriptionService,
 )
 from app.modules.study_chat.study_chat_tts_service import StudyChatTTSService
+from app.modules.users.users_dependencies import oauth2_scheme
+
+
+class ChatGraphError(Exception):
+    """Raised when the chat-graph service returns an unexpected error or is unreachable."""
+
+
+class ChatGraphClient:
+    def __init__(
+        self,
+        base_urls: Sequence[str],
+        access_token: str,
+        *,
+        timeout: float = 10.0,
+    ) -> None:
+        self._base_urls = tuple(url.rstrip("/") for url in base_urls if url.strip())
+        self._access_token = access_token
+        self._timeout = timeout
+
+    async def get_thread_messages(self, thread_id: str) -> list[dict[str, object]]:
+        headers = {"Authorization": f"Bearer {self._access_token}"}
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
+            for index, base_url in enumerate(self._base_urls):
+                is_last = index + 1 == len(self._base_urls)
+                try:
+                    response = await client.get(
+                        f"{base_url}/threads/{thread_id}/state",
+                        headers=headers,
+                    )
+                except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                    if is_last:
+                        raise ChatGraphError("Could not reach chat-graph service") from exc
+                    continue
+
+                if response.status_code == 404:
+                    return []
+                if response.status_code in (502, 503, 504) and not is_last:
+                    continue
+                if response.is_error:
+                    raise ChatGraphError(
+                        f"chat-graph returned {response.status_code}"
+                    )
+                payload = response.json()
+                values = payload.get("values") if isinstance(payload, dict) else None
+                messages = values.get("messages") if isinstance(values, dict) else None
+                return messages if isinstance(messages, list) else []
+        return []
+
+
+def get_chat_graph_client(
+    token: str = Depends(oauth2_scheme),
+) -> ChatGraphClient:
+    return ChatGraphClient(
+        base_urls=resolve_chat_graph_urls(settings.langgraph_api_url),
+        access_token=token,
+    )
 
 
 def get_openai_client() -> AsyncOpenAI:

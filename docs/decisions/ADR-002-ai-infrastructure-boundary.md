@@ -9,7 +9,7 @@ The application uses AI to generate example sentences and analyze study-chat err
 
 ## Proposed Decision
 
-Keep provider clients and provider-specific configuration under `backend/app/infrastructure/ai/`. Coordinate AI use cases from services or graph workflows rather than calling providers directly from routers.
+Keep provider clients and provider-specific configuration under `apps/backend/app/infrastructure/ai/` (for FastAPI services) and `apps/chat-graph/chat_graph/ai.py` (using `ChatOpenAI` directly to keep serverless cold starts minimal). Coordinate AI use cases from services or graph workflows rather than calling providers directly from routers.
 
 ## Consequences
 

@@ -5,26 +5,38 @@ import tempfile
 from pathlib import Path
 
 CHAT_GRAPH_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = CHAT_GRAPH_ROOT.parents[1]
 
 
-def test_chat_graph_starts_in_read_only_cwd_without_lifespan_or_database_url() -> None:
+def test_make_graph_runs_the_fastapi_app_instead_of_langgraph_dev() -> None:
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    graph_target = makefile.split("graph: sync-config", 1)[1].split("\n\n", 1)[0]
+
+    assert "uvicorn main:app" in graph_target
+    assert "langgraph dev" not in graph_target
+
+
+def test_chat_graph_starts_in_read_only_cwd_with_checkpointer() -> None:
     with tempfile.TemporaryDirectory() as ro_dir:
         os.chmod(ro_dir, 0o555)
         try:
             script = f"""
-import os
+from contextlib import asynccontextmanager
 import sys
 import jwt
+from langgraph.checkpoint.memory import InMemorySaver
 from starlette.testclient import TestClient
-
-# Simulate Vercel serverless environment where libpq / psycopg binary are absent
-sys.modules["psycopg"] = None  # type: ignore[assignment]
-sys.modules["psycopg_binary"] = None  # type: ignore[assignment]
-sys.modules["psycopg_c"] = None  # type: ignore[assignment]
 
 sys.path.insert(0, {str(CHAT_GRAPH_ROOT)!r})
 from chat_graph.config import settings
 import main
+
+@asynccontextmanager
+async def fake_init_checkpointer(_url: str):
+    yield InMemorySaver()
+
+main.init_checkpointer = fake_init_checkpointer
+settings.database_url = "postgresql://postgres:postgres@localhost:5432/test"
 
 token = jwt.encode(
     {{"sub": "user-123"}},
@@ -37,20 +49,15 @@ with TestClient(main.app, raise_server_exceptions=True) as client:
     ok_res = client.get("/chat-graph/ok")
     assert ok_res.status_code == 200, ok_res.text
 
-    assistants_res = client.post("/chat-graph/assistants/search", json={{}}, headers=headers)
-    assert assistants_res.status_code == 200, assistants_res.text
-    graph_ids = [item.get("graph_id") for item in assistants_res.json()]
-    assert "study_chat" in graph_ids
+    info_res = client.get("/chat-graph/info")
+    assert info_res.status_code == 200, info_res.text
+    assert info_res.json()["persistence"] == "postgres"
 
     state_res = client.get(
         "/chat-graph/threads/905ab0ae-1205-5658-a13e-6fbd82337164/state",
         headers=headers,
     )
     assert state_res.status_code == 404, state_res.text
-
-assert os.environ.get("DISABLE_TRUSTSTORE") == "true"
-assert os.environ.get("LANGGRAPH_ALLOW_BLOCKING") == "true"
-assert os.environ.get("N_JOBS_PER_WORKER") == "2"
 """
             env = {
                 k: v

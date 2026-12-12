@@ -77,8 +77,7 @@ workflow lives under the separate `apps/chat-graph/` service.
 - `infrastructure/` — external providers and technical integrations shared by modules.
 - `database.py` — engine, session, and database dependency boundary.
 - `main.py` — FastAPI composition root and router registration.
-- `chat-graph/` — separate LangGraph orchestration service; the backend no
-  longer owns the LangGraph CLI entry point.
+- `chat-graph/` — separate FastAPI + LangGraph orchestration service under `apps/chat-graph/` using `AsyncPostgresSaver` checkpoints; the backend no longer owns the LangGraph graph entry point and fetches thread state from `chat-graph` over HTTP.
 
 ## Dependency Direction
 

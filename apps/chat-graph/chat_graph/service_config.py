@@ -21,6 +21,7 @@ def _load_service_config() -> dict[str, Any]:
 
 SERVICE_CONFIG = _load_service_config()
 LOCAL_BACKEND_URL: str = SERVICE_CONFIG["local"]["backendUrl"].rstrip("/")
+LOCAL_FRONTEND_ORIGINS: list[str] = list(SERVICE_CONFIG["local"]["frontendOrigins"])
 BACKEND_PREFIX: str = SERVICE_CONFIG["prod"]["backendPrefix"]
 CHAT_GRAPH_PREFIX: str = SERVICE_CONFIG["prod"]["chatGraphPrefix"]
 STUDY_CHAT_CONTEXT_PATH: str = SERVICE_CONFIG["paths"]["studyChatContext"]
@@ -74,10 +75,7 @@ def resolve_backend_api_urls(configured_url: str | None = None) -> tuple[str, ..
             os.environ.get("VERCEL_URL"),
         )
         if os.environ.get("VERCEL_ENV") == "production"
-        else (
-            os.environ.get("VERCEL_URL"),
-            os.environ.get("VERCEL_PROJECT_PRODUCTION_URL"),
-        )
+        else (os.environ.get("VERCEL_URL"),)
     )
     for host in vercel_hosts:
         url = _normalize_vercel_origin(host, BACKEND_PREFIX)

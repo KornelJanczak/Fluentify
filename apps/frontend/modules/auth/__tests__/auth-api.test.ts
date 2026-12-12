@@ -40,4 +40,14 @@ describe("getCurrentUserId", () => {
     const noSub = btoa(JSON.stringify({ foo: "bar" }));
     expect(getCurrentUserId(`header.${noSub}.sig`)).toBeNull();
   });
+
+  it("returns null when JWT exp is in the past", () => {
+    const expiredPayload = btoa(
+      JSON.stringify({
+        sub: "user-expired",
+        exp: Math.floor(Date.now() / 1000) - 60,
+      }),
+    );
+    expect(getCurrentUserId(`header.${expiredPayload}.sig`)).toBeNull();
+  });
 });

@@ -90,13 +90,30 @@ _SHARED_CLIENTS: WeakKeyDictionary[
 
 
 def _get_shared_http_client(timeout: float) -> httpx.AsyncClient:
-    """Return a loop-scoped AsyncClient to reuse TCP/TLS connections."""
+    """Return a loop-scoped AsyncClient without cookie persistence."""
     loop = asyncio.get_running_loop()
     client = _SHARED_CLIENTS.get(loop)
     if client is None or client.is_closed:
-        client = httpx.AsyncClient(timeout=timeout)
+        async def _clear_cookies(_response: httpx.Response) -> None:
+            client_ref = _SHARED_CLIENTS.get(loop)
+            if client_ref is not None:
+                client_ref.cookies.clear()
+
+        client = httpx.AsyncClient(
+            timeout=timeout,
+            event_hooks={"response": [_clear_cookies]},
+        )
         _SHARED_CLIENTS[loop] = client
     return client
+
+
+async def close_shared_http_clients() -> None:
+    """Close and clear all loop-scoped shared HTTP clients."""
+    clients = list(_SHARED_CLIENTS.values())
+    _SHARED_CLIENTS.clear()
+    for client in clients:
+        if not client.is_closed:
+            await client.aclose()
 
 
 class BackendApiClient:
@@ -126,30 +143,43 @@ class BackendApiClient:
         path: str,
         *,
         access_token: str,
-        json: dict | None = None,
+        json: dict[str, object] | None = None,
     ) -> httpx.Response:
         headers = {"Authorization": f"Bearer {access_token}"}
         client = self._client()
         total = len(self._base_urls)
         for index, base_url in enumerate(self._base_urls):
             request_url = f"{base_url}{path}"
+            is_last = index + 1 == total
             try:
-                return await client.request(
+                response = await client.request(
                     method,
                     request_url,
                     headers=headers,
                     json=json,
                     timeout=self._timeout,
                 )
-            except httpx.ConnectError:
+            except (httpx.ConnectError, httpx.ConnectTimeout):
                 logger.warning(
                     "Backend connection failed for %s (%d/%d)",
                     format_target_origin(request_url),
                     index + 1,
                     total,
                 )
-                if index + 1 == total:
+                if is_last:
                     raise
+                continue
+
+            if response.status_code in (502, 503, 504) and not is_last:
+                logger.warning(
+                    "Transient backend status %d for %s (%d/%d)",
+                    response.status_code,
+                    format_target_origin(request_url),
+                    index + 1,
+                    total,
+                )
+                continue
+            return response
         raise AssertionError("Unreachable")
 
     async def get_study_chat_context(
